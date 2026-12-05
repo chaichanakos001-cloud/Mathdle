@@ -1,0 +1,149 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Mathdle</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;700&display=swap">
+<style>
+:root{--bg:#f3f5fa;--fg:#182038;--tile:#fff;--line:#bcc4d8;--key:#dde2ee;--ok:#2e8b57;--near:#c99a06;--no:#6b7280}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#121624;--fg:#eef0f7;--tile:#1a2033;--line:#414a68;--key:#333c58;--no:#4b5163;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#121624;--fg:#eef0f7;--tile:#1a2033;--line:#414a68;--key:#333c58;--no:#4b5163;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:'Prompt',sans-serif}
+main{max-width:420px;margin:0 auto;padding-block:16px;padding-inline:16px;display:flex;flex-direction:column;align-items:center;gap:12px}
+h1{margin:0;font-size:30px;letter-spacing:.08em}
+p{margin:0;text-align:center}
+#board{display:grid;grid-template-columns:repeat(var(--cols,5),1fr);gap:6px;width:min(100%,300px)}
+.t{aspect-ratio:1;border:2px solid var(--line);background:var(--tile);border-radius:6px;display:grid;place-items:center;font-size:28px;font-weight:700}
+.ok{background:var(--ok)!important}.near{background:var(--near)!important}.no{background:var(--no)!important}
+.ok,.near,.no{color:#fff!important;border-color:transparent!important}
+#pad button.pop{animation:pop .25s ease-out}
+@keyframes pop{40%,70%{transform:translateY(-5px) scale(1.08);box-shadow:0 8px 14px rgba(0,0,0,.35)}}
+@media (prefers-reduced-motion:reduce){#pad button.pop{animation-name:lift}}
+@keyframes lift{40%,70%{box-shadow:0 8px 14px rgba(0,0,0,.35)}}
+#time{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+#modes{align-self:flex-end;display:flex;gap:8px}
+#modes button{font-size:14px;padding:6px 14px;border-radius:3px;color:#fff;border:2px solid transparent}
+#normal{background:#1f7a4a}#hard{background:#d32f2f}#vhard{background:#7b2cbf}
+#modes button[aria-pressed="true"]{border-color:var(--fg);box-shadow:0 0 0 2px var(--bg) inset}
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:20}
+#msg{min-height:1.5em;font-size:16px}
+#pad{display:grid;grid-template-columns:repeat(3,1fr) 1.4fr;grid-auto-rows:52px;gap:6px;width:100%;max-width:340px}
+button{font:700 20px 'Prompt',sans-serif;border:0;border-radius:8px;background:var(--key);color:var(--fg);cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--fg);outline-offset:2px}
+#pad button:nth-child(3n+1){grid-column:1}#pad button:nth-child(3n+2){grid-column:2}#pad button:nth-child(3n){grid-column:3}
+#pad #del{grid-column:4;grid-row:1}
+#pad #enter{grid-column:4;grid-row:3/5;background:var(--fg);color:var(--bg)}
+#pad #zero{grid-column:2;grid-row:4}
+#again{padding:10px 24px;font-size:17px}
+.legend{font-size:13px;display:flex;flex-wrap:wrap;gap:4px 12px;justify-content:center}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px}
+</style>
+<main>
+<div id="modes"><button type="button" id="normal" aria-pressed="true">Normal</button><button type="button" id="hard" aria-pressed="false">Hard</button><button type="button" id="vhard" aria-pressed="false">Very Hard</button></div>
+<h1>MATHDLE</h1>
+<p id="rule"></p>
+<div class="legend"><span><i class="ok"></i>ถูกเลข ถูกตำแหน่ง</span><span><i class="near"></i>มีเลขนี้ ผิดตำแหน่ง</span><span><i class="no"></i>ไม่มีเลขนี้</span></div>
+<p id="time" role="timer">⏱ 00:00</p>
+<div id="board"></div>
+<p id="msg" aria-live="polite"></p>
+<button id="again" hidden>เล่นข้อใหม่</button>
+<div id="pad"></div>
+</main>
+<canvas id="fx" aria-hidden="true"></canvas>
+<script>
+const $=id=>document.getElementById(id);
+let answer,row,cur,over;
+const keys={};
+let began=0,tick=0;
+function showTime(){const s=began?Math.floor((Date.now()-began)/1000):0;$('time').textContent='⏱ '+String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
+function stopTime(){clearInterval(tick);tick=0}
+function pop(b){b.classList.remove('pop');void b.offsetWidth;b.classList.add('pop')}
+const MODES={normal:{len:5,tries:6,repeat:false},hard:{len:5,tries:6,repeat:true},vhard:{len:6,tries:4,repeat:true}};
+let mode='normal';
+function makeAnswer(){
+ const {len,repeat}=MODES[mode],d=[...'0123456789'];let out='';
+ while(out.length<len){const i=Math.floor(Math.random()*d.length);out+=d[i];if(!repeat)d.splice(i,1)}
+ return out;
+}
+// greens first, then yellows only for copies of a digit still unmatched
+function score(g,a){
+ const res=Array(g.length).fill('no'),left={};
+ [...a].forEach((c,i)=>{if(g[i]===c)res[i]='ok';else left[c]=(left[c]||0)+1});
+ [...g].forEach((c,i)=>{if(res[i]!=='ok'&&left[c]){res[i]='near';left[c]--}});
+ return res;
+}
+function tile(i){return $('board').children[row*MODES[mode].len+i]}
+function draw(){for(let i=0;i<MODES[mode].len;i++)tile(i).textContent=cur[i]||''}
+function press(k){
+ if(over)return;
+ if(/^[0-9]$/.test(k)){pop(keys[k]);if(!began){began=Date.now();tick=setInterval(showTime,250)}}
+ $('msg').textContent='';
+ if(k==='del'){cur=cur.slice(0,-1);draw();return}
+ if(k==='enter'){submit();return}
+ if(!MODES[mode].repeat&&cur.includes(k)){$('msg').textContent='ใช้เลขซ้ำไม่ได้';return}
+ if(cur.length<MODES[mode].len){cur+=k;draw()}
+}
+function submit(){
+ if(cur.length<MODES[mode].len){$('msg').textContent='กรอกให้ครบ '+MODES[mode].len+' หลักก่อน';return}
+ score(cur,answer).forEach((s,i)=>{
+  tile(i).classList.add(s);
+  tile(i).setAttribute('aria-label',cur[i]+' '+{ok:'ถูกตำแหน่ง',near:'ผิดตำแหน่ง',no:'ไม่มี'}[s]);
+  const b=keys[cur[i]];
+  // a key keeps its best result: green > yellow > grey
+  if(!b.classList.contains('ok')){if(s==='ok')b.classList.remove('near');b.classList.add(s)}
+ });
+ if(cur===answer){over=true;fireworks();$('msg').textContent='ถูกต้อง! ใช้ไป '+(row+1)+' ครั้ง'}
+ else if(row===MODES[mode].tries-1){over=true;$('msg').textContent='หมดโอกาสแล้ว คำตอบคือ '+answer}
+ else{row++;cur=''}
+ if(over){stopTime();showTime();$('msg').textContent+=' · เวลา '+$('time').textContent.slice(2)}
+ $('again').hidden=!over;
+}
+function start(){
+ stopTime();began=0;showTime();
+ answer=makeAnswer();row=0;cur='';over=false;
+ const {len,tries,repeat}=MODES[mode];
+ $('board').style.setProperty('--cols',len);
+ $('board').innerHTML='<div class="t"></div>'.repeat(len*tries);
+ $('rule').textContent='ทายเลข '+len+' หลัก'+(repeat?' (ซ้ำได้)':'ที่ไม่ซ้ำกัน')+' ใน '+tries+' ครั้ง';
+ for(const m in MODES)$(m).setAttribute('aria-pressed',m===mode);
+ stopFireworks();
+ Object.values(keys).forEach(b=>b.classList.remove('ok','near','no'));
+ $('msg').textContent='';$('again').hidden=true;
+}
+function key(k,label,id){const b=document.createElement('button');b.type='button';b.textContent=label;if(id)b.id=id;b.onclick=()=>{press(k);b.blur()};$('pad').appendChild(b);keys[k]=b}
+// order fills a 3-column number block; del/enter/zero are placed by CSS
+for(const n of '123456789')key(n,n);
+key('0','0','zero');key('del','⌫ ลบ','del');key('enter','ยืนยัน','enter');
+$('again').onclick=start;
+// pressing the current mode keeps the game in progress
+for(const m in MODES)$(m).onclick=e=>{e.currentTarget.blur();if(m===mode)return;mode=m;start()};
+addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(/^[0-9]$/.test(e.key))press(e.key);
+ else if(e.key==='Backspace')press('del');
+ else if(e.key==='Enter'&&e.target.tagName!=='BUTTON')press('enter');
+});
+let anim=0;
+function stopFireworks(){cancelAnimationFrame(anim);const c=$('fx');c.getContext('2d').clearRect(0,0,c.width,c.height)}
+// bursts start near the top, then sparks fall to the bottom
+function fireworks(){
+ stopFireworks();
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const c=$('fx'),x=c.getContext('2d'),W=c.width=innerWidth,H=c.height=innerHeight;
+ const colors=['#ff4d6d','#ffd60a','#4cc9f0','#80ed99','#c77dff','#ff9e00'];
+ let p=[],last=performance.now(),age=0,next=0,n=0;
+ function frame(now){
+  const dt=Math.min((now-last)/1000,.05);last=now;age+=dt;
+  if(n<8&&age>=next){
+   const bx=W*(.15+Math.random()*.7),by=H*(.05+Math.random()*.2),col=colors[n%colors.length];
+   for(let i=0;i<60;i++){const a=Math.random()*6.283,v=40+Math.random()*170;p.push({x:bx,y:by,vx:Math.cos(a)*v,vy:Math.sin(a)*v,col})}
+   n++;next+=.3;
+  }
+  x.clearRect(0,0,W,H);
+  for(const q of p){q.vx*=1-1.2*dt;q.vy=q.vy*(1-1.2*dt)+420*dt;q.x+=q.vx*dt;q.y+=q.vy*dt;x.fillStyle=q.col;x.beginPath();x.arc(q.x,q.y,3,0,6.283);x.fill()}
+  p=p.filter(q=>q.y<H+5);
+  if(n<8||p.length)anim=requestAnimationFrame(frame);
+ }
+ anim=requestAnimationFrame(frame);
+}
+start();
+</script>
+
+</body></html>
