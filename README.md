@@ -1,2 +1,0 @@
-# Mathdle
-Number Puzzles Game
